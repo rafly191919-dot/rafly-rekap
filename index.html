@@ -1,0 +1,234 @@
+import React, { useState, useMemo } from 'react';
+import { 
+  LayoutDashboard, PlusCircle, CalendarDays, Table as TableIcon, 
+  Users, Trash2, CheckCircle2, AlertCircle, Search, Menu, X, 
+  ArrowUpRight, Download 
+} from 'lucide-react';
+
+// --- DATA AWAL ---
+const INITIAL_SUPPLIERS = [
+  { id: 1, nama: 'CV Lembah Hijau Perkasa', status: 'Aktif' },
+  { id: 2, nama: 'Koperasi Karya Mandiri', status: 'Aktif' },
+  { id: 3, nama: 'Tani Rampah Jaya', status: 'Aktif' },
+];
+
+const App = () => {
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [transactions, setTransactions] = useState([]);
+  const [suppliers, setSuppliers] = useState(INITIAL_SUPPLIERS);
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const [formData, setFormData] = useState({
+    tanggal: new Date().toISOString().split('T')[0],
+    supplier: '',
+    customSupplier: '',
+    sopir: '',
+    plat: '',
+    tenera: 0,
+    dura: 0
+  });
+
+  const totalInput = Number(formData.tenera) + Number(formData.dura);
+  const isInputValid = totalInput === 100 && totalInput > 0;
+
+  // --- FUNGSI LOGIKA ---
+  const handleSave = () => {
+    if (!isInputValid) return;
+    const newTrx = {
+      id: `TRX-${Date.now()}`,
+      ...formData,
+      supplier: formData.supplier === 'Lainnya' ? formData.customSupplier : formData.supplier,
+      jam: new Date().toLocaleTimeString('id-ID'),
+      tenera: Number(formData.tenera),
+      dura: Number(formData.dura)
+    };
+    setTransactions([newTrx, ...transactions]);
+    setFormData({ ...formData, sopir: '', plat: '', tenera: 0, dura: 0 });
+    setActiveTab('spreadsheet');
+  };
+
+  const exportCSV = () => {
+    const headers = ["ID,Tanggal,Jam,Supplier,Sopir,Plat,Tenera,Dura"];
+    const rows = transactions.map(t => `${t.id},${t.tanggal},${t.jam},${t.supplier},${t.sopir},${t.plat},${t.tenera},${t.dura}`);
+    const blob = new Blob([[headers, ...rows].join("\n")], { type: 'text/csv' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `rekap-${formData.tanggal}.csv`;
+    a.click();
+  };
+
+  const getRecap = (dataFilter) => {
+    const filtered = dataFilter ? transactions.filter(dataFilter) : transactions;
+    const stats = filtered.reduce((acc, curr) => {
+      // Grouping Supplier
+      if (!acc.s[curr.supplier]) acc.s[curr.supplier] = { count: 0, ten: 0, dur: 0 };
+      acc.s[curr.supplier].count++;
+      acc.s[curr.supplier].ten += curr.tenera;
+      acc.s[curr.supplier].dur += curr.dura;
+      // Grouping Sopir
+      if (!acc.d[curr.sopir]) acc.d[curr.sopir] = { count: 0, ten: 0, dur: 0 };
+      acc.d[curr.sopir].count++;
+      acc.d[curr.sopir].ten += curr.tenera;
+      acc.d[curr.sopir].dur += curr.dura;
+      return acc;
+    }, { s: {}, d: {} });
+
+    return {
+      total: filtered.length,
+      ten: filtered.reduce((a, b) => a + b.tenera, 0),
+      dur: filtered.reduce((a, b) => a + b.dura, 0),
+      suppliers: Object.entries(stats.s).map(([name, v]) => ({ name, ...v })),
+      sopirs: Object.entries(stats.d).map(([name, v]) => ({ name, ...v }))
+    };
+  };
+
+  const todayData = useMemo(() => getRecap(t => t.tanggal === formData.tanggal), [transactions, formData.tanggal]);
+
+  // --- KOMPONEN UI ---
+  const TableRecap = ({ title, list }) => (
+    <div className="bg-white rounded-xl shadow-sm border overflow-hidden mt-6">
+      <div className="bg-green-800 p-3 text-white font-bold text-sm uppercase tracking-wider">{title}</div>
+      <table className="w-full text-xs text-left">
+        <thead className="bg-gray-50 border-b">
+          <tr>
+            <th className="p-3">Nama</th>
+            <th className="p-3 text-center">Trx</th>
+            <th className="p-3 text-center">Total Ten</th>
+            <th className="p-3 text-center">Total Dur</th>
+            <th className="p-3 text-center">Avg Ten</th>
+            <th className="p-3 text-center">Avg Dur</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {list.map((item, i) => (
+            <tr key={i} className="hover:bg-gray-50">
+              <td className="p-3 font-bold">{item.name}</td>
+              <td className="p-3 text-center">{item.count}</td>
+              <td className="p-3 text-center text-blue-600 font-bold">{item.ten}</td>
+              <td className="p-3 text-center text-orange-600 font-bold">{item.dur}</td>
+              <td className="p-3 text-center">{(item.ten / item.count).toFixed(1)}%</td>
+              <td className="p-3 text-center">{(item.dur / item.count).toFixed(1)}%</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  return (
+    <div className="flex h-screen bg-gray-100 font-sans">
+      {/* Sidebar Mobile Toggle */}
+      <aside className={`fixed inset-y-0 left-0 z-50 w-64 bg-green-950 text-white transform transition-transform lg:relative lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="p-6 text-xl font-black border-b border-white/10 italic">DURA TENERA</div>
+        <nav className="p-4 space-y-2">
+          {['dashboard', 'input', 'harian', 'spreadsheet', 'supplier'].map(tab => (
+            <button key={tab} onClick={() => {setActiveTab(tab); setSidebarOpen(false)}} className={`w-full text-left p-3 rounded-lg text-xs font-bold uppercase tracking-widest ${activeTab === tab ? 'bg-green-600' : 'hover:bg-white/5'}`}>
+              {tab}
+            </button>
+          ))}
+        </nav>
+      </aside>
+
+      <div className="flex-1 flex flex-col overflow-hidden">
+        <header className="h-16 bg-white border-b flex items-center px-8 lg:justify-end justify-between">
+          <button className="lg:hidden p-2" onClick={() => setSidebarOpen(true)}><Menu /></button>
+          <div className="text-xs font-bold text-green-600 uppercase tracking-widest">System Online</div>
+        </header>
+
+        <main className="flex-1 overflow-y-auto p-8">
+          {activeTab === 'dashboard' && (
+            <div className="max-w-4xl mx-auto space-y-4">
+              <h2 className="text-2xl font-black text-green-900 uppercase">Dashboard Hari Ini</h2>
+              <div className="grid grid-cols-3 gap-4">
+                <div className="bg-white p-6 rounded-xl border-l-4 border-green-500 shadow-sm">
+                  <p className="text-xs font-bold text-gray-400 uppercase">Transaksi</p>
+                  <p className="text-2xl font-black">{todayData.total}</p>
+                </div>
+                <div className="bg-white p-6 rounded-xl border-l-4 border-blue-500 shadow-sm">
+                  <p className="text-xs font-bold text-gray-400 uppercase">Total Ten</p>
+                  <p className="text-2xl font-black">{todayData.ten}</p>
+                </div>
+                <div className="bg-white p-6 rounded-xl border-l-4 border-orange-500 shadow-sm">
+                  <p className="text-xs font-bold text-gray-400 uppercase">Total Dur</p>
+                  <p className="text-2xl font-black">{todayData.dur}</p>
+                </div>
+              </div>
+              <TableRecap title="Rekap Supplier" list={todayData.suppliers} />
+              <TableRecap title="Rekap Sopir" list={todayData.sopirs} />
+            </div>
+          )}
+
+          {activeTab === 'input' && (
+            <div className="max-w-xl mx-auto bg-white p-8 rounded-3xl shadow-lg border">
+              <h2 className="text-xl font-black mb-6 uppercase italic">Input Data</h2>
+              <div className="space-y-4">
+                <input type="date" value={formData.tanggal} onChange={e => setFormData({...formData, tanggal: e.target.value})} className="w-full p-4 bg-gray-50 border rounded-xl outline-none focus:ring-2 focus:ring-green-500" />
+                <select value={formData.supplier} onChange={e => setFormData({...formData, supplier: e.target.value})} className="w-full p-4 bg-gray-50 border rounded-xl outline-none">
+                  <option value="">Pilih Supplier</option>
+                  {suppliers.map(s => <option key={s.id} value={s.nama}>{s.nama}</option>)}
+                  <option value="Lainnya">Lainnya...</option>
+                </select>
+                {formData.supplier === 'Lainnya' && <input placeholder="Nama Supplier Baru" onChange={e => setFormData({...formData, customSupplier: e.target.value})} className="w-full p-4 border rounded-xl bg-orange-50" />}
+                <div className="grid grid-cols-2 gap-4">
+                  <input placeholder="Sopir" value={formData.sopir} onChange={e => setFormData({...formData, sopir: e.target.value})} className="p-4 bg-gray-50 border rounded-xl" />
+                  <input placeholder="Plat Nomor" value={formData.plat} onChange={e => setFormData({...formData, plat: e.target.value})} className="p-4 bg-gray-50 border rounded-xl" />
+                </div>
+                <div className="flex gap-4 items-end">
+                  <div className="flex-1 text-center">
+                    <label className="text-[10px] font-bold text-blue-600">TENERA (%)</label>
+                    <input type="number" value={formData.tenera} onChange={e => setFormData({...formData, tenera: e.target.value})} className="w-full p-4 text-3xl font-black border-b-4 border-blue-500 text-center outline-none" />
+                  </div>
+                  <div className="flex-1 text-center">
+                    <label className="text-[10px] font-bold text-orange-600">DURA (%)</label>
+                    <input type="number" value={formData.dura} onChange={e => setFormData({...formData, dura: e.target.value})} className="w-full p-4 text-3xl font-black border-b-4 border-orange-500 text-center outline-none" />
+                  </div>
+                </div>
+                <div className={`p-4 rounded-xl text-center font-bold text-xs ${isInputValid ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                  TOTAL: {totalInput}% {isInputValid ? '✓ VALID' : '✗ HARUS 100%'}
+                </div>
+                <button disabled={!isInputValid} onClick={handleSave} className={`w-full p-5 rounded-2xl font-black uppercase tracking-tighter transition-all ${isInputValid ? 'bg-green-900 text-white shadow-xl' : 'bg-gray-200 text-gray-400'}`}>Simpan Transaksi</button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'spreadsheet' && (
+            <div className="space-y-4">
+              <div className="flex justify-between items-center">
+                <h2 className="text-xl font-black uppercase italic">Log Transaksi</h2>
+                <button onClick={exportCSV} className="bg-black text-white px-6 py-3 rounded-xl font-bold text-xs uppercase flex items-center gap-2"><Download size={16}/> Export Excel</button>
+              </div>
+              <div className="bg-white rounded-xl shadow border overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-gray-50 uppercase font-bold text-gray-400">
+                    <tr>
+                      <th className="p-4">ID</th>
+                      <th className="p-4">Supplier</th>
+                      <th className="p-4">Sopir</th>
+                      <th className="p-4 text-center">Ten%</th>
+                      <th className="p-4 text-center">Dur%</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {transactions.map(t => (
+                      <tr key={t.id}>
+                        <td className="p-4 font-mono text-green-700 font-bold">{t.id}</td>
+                        <td className="p-4 font-bold">{t.supplier}</td>
+                        <td className="p-4">{t.sopir} <span className="text-gray-400 text-[10px]">({t.plat})</span></td>
+                        <td className="p-4 text-center"><span className="bg-blue-600 text-white px-2 py-1 rounded font-bold">{t.tenera}</span></td>
+                        <td className="p-4 text-center"><span className="bg-orange-500 text-white px-2 py-1 rounded font-bold">{t.dura}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+};
+
+export default App;
